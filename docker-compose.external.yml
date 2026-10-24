@@ -1,0 +1,82 @@
+services:
+  cache:
+    image: docker.io/valkey/valkey:9-alpine
+    container_name: paperless_ngx-cache
+    restart: unless-stopped
+    volumes:
+      - redis:/data
+    environment:
+      TZ: ${TIMEZONE:-Etc/UTC}
+    networks:
+      local:
+        ipv4_address: 172.${SUBNET_NUMBER:-18}.0.3
+
+  paperless:
+    image: ghcr.io/paperless-ngx/paperless-ngx:latest
+    container_name: paperless_ngx-app
+    restart: unless-stopped
+    depends_on:
+      - cache
+      - gotenberg
+      - tika
+    volumes:
+      - data:/usr/src/paperless/data
+      - media:/usr/src/paperless/media
+      - ${PAPERLESS_EXPORT_FOLDER:-./export}:/usr/src/paperless/export
+      - ${PAPERLESS_CONSUME_FOLDER:-./consume}:/usr/src/paperless/consume
+    environment:
+      PAPERLESS_REDIS: redis://cache:6379
+      PAPERLESS_DBENGINE: sqlite
+      PAPERLESS_TIKA_ENABLED: 1
+      PAPERLESS_TIKA_GOTENBERG_ENDPOINT: http://gotenberg:3000
+      PAPERLESS_TIKA_ENDPOINT: http://tika:9998
+      USERMAP_UID: ${PUID:-1000}
+      USERMAP_GID: ${PGID:-1000}
+      PAPERLESS_SECRET_KEY: ${PAPERLESS_SECRET_KEY}
+      PAPERLESS_TIME_ZONE: ${TIMEZONE:-Etc/UTC}
+      PAPERLESS_OCR_LANGUAGE: ${PAPERLESS_OCR_LANGUAGE:-eng}
+      PAPERLESS_OCR_LANGUAGES: ${PAPERLESS_OCR_LANGUAGES:-tur ces}
+      PAPERLESS_URL: ${PAPERLESS_URL:-http://127.0.0.1:8000}
+    networks:
+      external:
+        ipv4_address: ${PAPERLESS_IP}
+      local:
+        ipv4_address: 172.${SUBNET_NUMBER:-18}.0.2
+
+  gotenberg:
+    image: docker.io/gotenberg/gotenberg:8.37
+    container_name: paperless_ngx-gotenberg
+    restart: unless-stopped
+    command:
+      - "gotenberg"
+      - "--chromium-disable-javascript=true"
+      - "--chromium-allow-list=^file:///tmp/.*"
+    networks:
+      local:
+        ipv4_address: 172.${SUBNET_NUMBER:-18}.0.4
+
+  tika:
+    image: docker.io/apache/tika:3.3.1.0
+    container_name: paperless_ngx-tika
+    restart: unless-stopped
+    networks:
+      local:
+        ipv4_address: 172.${SUBNET_NUMBER:-18}.0.5
+
+networks:
+  external:
+    external: true
+    name: ${EXTERNAL_NETWORK_NAME}
+  local:
+    name: paperless_ngx-local-network
+    ipam:
+      config:
+        - subnet: 172.${SUBNET_NUMBER:-18}.0.0/16
+
+volumes:
+  data:
+    name: paperless_ngx-data
+  media:
+    name: paperless_ngx-media
+  redis:
+    name: paperless_ngx-redis
